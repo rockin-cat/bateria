@@ -8,8 +8,8 @@
   <link rel="icon" type="image/png" href="assets/brand/favicon.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Ubuntu:wght@400;500;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/style.css">
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans:wght@900&family=Poppins:ital,wght@0,500;0,600;0,700;1,600&family=Ubuntu:wght@400;500;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/style.css?v=40">
   <script>
     // Qualsevol error surt a la pàgina, perquè es pugui explicar.
     window.addEventListener('error', (e) => showPageError(e.message, e.filename, e.lineno));
@@ -32,13 +32,15 @@
       setTimeout(() => { if (!window.__rockinReady) showPageError(why); }, location.protocol === 'file:' ? 300 : 6000);
     });
   </script>
+<link rel="stylesheet" href="/marca/capcalera.css">
 </head>
 <body>
-  <header class="topbar">
-    <a class="brand" href="#" id="home-link" title="Inici" tabindex="-1">
-      <img src="https://rockin.cat/wp-content/uploads/2022/07/rockin-logo.svg" alt="Rockin" onerror="this.outerHTML='<b class=&quot;wordmark&quot;>ROCKIN</b>'">
-      <span>Bateria</span>
-    </a>
+  <header class="topbar rk-cap rk-amb-controls">
+    <div class="rk-marca">
+      <a class="rk-totes" href="/" title="Totes les eines Rockin"><img class="rk-logo" src="/marca/rockin-logo-fosc.png" alt="Rockin" width="382" height="72"></a>
+      <span class="rk-sep" aria-hidden="true"></span>
+      <a class="rk-eina" href="#" id="home-link" title="Inici" tabindex="-1">Bateria</a>
+    </div>
     <button type="button" id="song-chip" class="song-chip" tabindex="-1" hidden><i>♪</i><span></span></button>
     <div class="top-right">
       <button type="button" id="player-chip" class="chip" tabindex="-1" hidden><i>●</i><span></span></button>
@@ -110,19 +112,27 @@
           </div>
           <button type="button" class="ctl icon-btn" id="btn-opts" title="Opcions: banda, avís dels pads, metrònom, compte en silenci (O)" tabindex="-1">Opcions <kbd>O</kbd></button>
           <div class="opts-pop" id="opts-pop" hidden>
+            <div class="ctl vt-group" role="group" aria-label="Què es veu al costat de la carta"><span>Al costat de la carta</span>
+              <button type="button" class="vt" data-vt="none" tabindex="-1"><kbd>3</kbd> Res</button>
+              <button type="button" class="vt" data-vt="score" tabindex="-1"><kbd>1</kbd> Partitura</button>
+              <button type="button" class="vt" data-vt="lanes" tabindex="-1"><kbd>2</kbd> Pista</button>
+              <button type="button" class="vt" data-vt="guio" id="vt-guio" tabindex="-1"><kbd>4</kbd> Guió</button>
+            </div>
+            <label class="ctl tg" id="colors-wrap"><input type="checkbox" id="note-colors" checked tabindex="-1"><span>Colors a la partitura</span></label>
             <label class="ctl sel" id="metre-wrap">Compàs <select id="metre-sel" tabindex="-1"></select></label>
             <label class="ctl sel" id="band-wrap">Banda <select id="band-sel" tabindex="-1"></select></label>
             <label class="ctl tg" title="Els pads del dibuix s'encenen una mica abans de cada cop (H)"><input type="checkbox" id="hints" tabindex="-1"><span>La bateria t'avisa <kbd>H</kbd></span></label>
             <label class="ctl tg" title="Metrònom (M)"><input type="checkbox" id="metro" tabindex="-1"><span>Metrònom <kbd>M</kbd></span></label>
             <label class="ctl tg" id="quiet-wrap" title="La banda calla dos compassos de cada quatre (Q)"><input type="checkbox" id="quiet" tabindex="-1"><span>Compte en silenci <kbd>Q</kbd></span></label>
           </div>
-          <button type="button" class="ctl icon-btn" id="btn-help" title="Com es llegeix la carta i la partitura (?)" tabindex="-1">? Ajuda</button>
-          <button type="button" class="ctl icon-btn" id="btn-full" title="Pantalla completa" tabindex="-1">⛶</button>
+          <button type="button" class="ctl icon-btn" id="btn-help" title="Com es llegeix la carta i la partitura (?)" tabindex="-1">📖 Com es llegeix</button>
+          <button type="button" class="ctl icon-btn" id="btn-full" title="Pantalla completa" aria-label="Pantalla completa" tabindex="-1"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg></button>
         </div>
       </div>
 
       <div class="play-main">
         <div class="play-left">
+          <div class="phase-badge" id="phase-badge" aria-live="polite"></div>
           <div id="cards" class="cards"></div>
           <div class="choose-bar" id="choose-bar" hidden></div>
           <div class="play-actions">
@@ -136,21 +146,16 @@
           </div>
         </div>
         <div class="stage">
-          <div class="view-tabs" role="group" aria-label="Què es veu al costat de la carta">
-            <button type="button" class="vt" data-vt="score" tabindex="-1"><kbd>1</kbd> Partitura</button>
-            <button type="button" class="vt" data-vt="lanes" tabindex="-1"><kbd>2</kbd> Pista</button>
-            <button type="button" class="vt" data-vt="none" tabindex="-1"><kbd>3</kbd> Només la carta</button>
-            <button type="button" class="vt" data-vt="guio" id="vt-guio" tabindex="-1"><kbd>4</kbd> Guió</button>
-            <label class="toggle vt-colors" id="colors-wrap"><input type="checkbox" id="note-colors" checked tabindex="-1"> Colors</label>
+          <div class="view-tabs">
             <div class="bar-strip" id="bar-strip"></div>
           </div>
           <div class="view-box">
             <div class="score-wrap" id="score-wrap"></div>
             <div class="lanes-wrap" id="lanes-wrap"><canvas id="lanes"></canvas></div>
             <div class="guio-wrap" id="guio-wrap"></div>
-            <div class="none-msg" id="none-msg"><b>Llegeix la carta.</b><span>La partitura i la pista estan amagades. Els teus cops surten igualment a la carta i a la bateria.</span></div>
+            <div class="none-msg" id="none-msg"></div>
             <div class="verdicts" id="verdicts"></div>
-            <div class="quiet-cover" id="quiet-cover"><b>🤫 Aguanta el tempo</b><span>La banda calla. Continua tocant la carta: quan torni, veuràs on has caigut.</span></div>
+            <div class="quiet-cover" id="quiet-cover"><b>Aguanta el tempo</b><span>La banda calla. Continua tocant la carta: quan torni, veuràs on has caigut.</span></div>
             <div class="solo-cover" id="solo-cover"><b>SOLO</b><span>Toca el que vulguis. Al compàs següent, tornes al patró!</span></div>
           </div>
           <div id="kit" class="kit"></div>
@@ -198,19 +203,16 @@
               <div class="res-level" id="res-level"></div>
               <p id="res-line" class="res-line"></p>
               <div class="res-voice" id="res-voice" hidden></div>
-              <div class="res-block" id="res-missing" hidden><h3>Què t’ha faltat</h3><ul id="res-missing-list" class="res-tips"></ul><ul id="res-tips" class="res-tips res-hints"></ul></div>
+              <ul id="res-missing" class="res-short" hidden></ul>
               <div class="res-advice" id="res-advice" hidden></div>
-              <div class="res-block"><h3>Què creus que necessites ara?</h3><ul id="res-choices" class="res-choices"></ul></div>
             </div>
             <div class="res-right">
-              <h3>Peça a peça</h3>
               <div id="res-pieces" class="res-pieces"></div>
-              <h3>Control del temps</h3>
               <div class="tc-bar big"><div class="tc-zone"></div><div class="tc-center"></div><div class="tc-dots" id="res-dots"></div><div class="tc-needle" id="res-needle"></div></div>
               <div class="tc-label"><span>Aviat</span><span id="res-mean"></span><span>Tard</span></div>
-              <p class="muted small">A la carta, les rodones queden pintades: verd si han anat bé, taronja a mitges, vermell si falten.</p>
             </div>
           </div>
+          <div id="res-choices" class="res-big" role="group" aria-label="I ara?"></div>
           <div class="res-actions" id="res-actions"></div>
         </div>
       </div>
@@ -219,7 +221,8 @@
 
   <footer class="keybar">
     <div class="keys" id="keys"></div>
-    <span class="ver"><span id="version">v36 · 20 d'octubre de 2026</span> · © Rockin.cat SCCL · <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.ca" target="_blank" rel="noopener" tabindex="-1">CC BY-NC-SA</a></span>
+    <span class="ver"><span id="version">v46 · 27 de novembre de 2026</span> · © Rockin.cat SCCL · <a href="https://creativecommons.org/licenses/by-nc-sa/4.0/deed.ca" target="_blank" rel="noopener" tabindex="-1">CC BY-NC-SA</a></span>
   </footer>
+  <script type="module" src="js/classe-app.js"></script>
 </body>
 </html>

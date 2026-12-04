@@ -19,6 +19,8 @@ import { ROUTE, ALL_STEPS, stepById, stepBars as rawStepBars, stepCards as rawSt
 import { songFromMidi, progFromMidiSong, toBase64, fromBase64, midiEventsOf, midiBarEvents } from './midi.js';
 import { summary as skillSummary } from './skills.js';
 import { METRES, METRE_NAMES, metre, setMetre, cardForMetre, bandForMetre, baseId } from './metre.js';
+import { watchMidiPermission } from './midi-ajuda.js';
+import { installHelp, midiDiagnose } from './ajuda.js';
 
 // Cada pas es toca sobre la roda de la cançó o, si cal l'estructura, sobre la cançó sencera.
 const stepBars = (step, song, choice) => rawStepBars(step, stepSong(step, song), choice);
@@ -55,6 +57,7 @@ const ICON_PATHS = {
   play: '<path d="M7 4l13 8-13 8z"/>',
   check: '<path d="M4 12l5 5L20 6"/>',
   bag: '<path d="M6 9a6 6 0 0 1 12 0v11a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1z"/><path d="M9 4.5V3h6v1.5M6 13h12M10 13v3h4v-3"/>',
+  lock: '<rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
   star: '<path d="M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z"/>',
 };
 const icon = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICON_PATHS[name] ?? ''}</svg>`;
@@ -199,8 +202,9 @@ function playedStars(id) {
 }
 const unlocked = (id) => starsFor(id) >= 2;
 const ALL_PATTERNS = () => [...ALL_MISSIONS, ...STYLES.flatMap((st) => st.cards.map((c) => c.id))];
-const lockClass = (id) => (unlocked(id) ? ' unlocked' : ' locked');
-const lockBadge = (id) => (unlocked(id) ? '<span class="lock-badge" title="Patró desbloquejat">🔓</span>' : '');
+// Tot està obert: qualsevol carta es pot tocar. Només les que ja et surten («A prop» o més) porten la marca.
+const lockClass = (id) => (unlocked(id) ? ' unlocked' : '');
+const lockBadge = (id) => (unlocked(id) ? '<span class="lock-badge" title="Ja et surt: és a «Què sé fer»">✓ Ja et surt</span>' : '');
 
 // ---- Navegació -------------------------------------------------------------------------------------------------
 const STATIC = new Set(['setup', 'play']);
@@ -310,12 +314,11 @@ SCREENS.home = (root) => {
   const r = routeRec(st.id);
   const menu = [
     ['map', 'R', 'Full de ruta', `Els 10 nivells del pòster · ${done} de ${ALL_STEPS.length} passos`, () => nav('map')],
-    ['bag', 'Q', 'Què sé fer', 'La motxilla: el que pots fer a la banda', () => nav('skills')],
+    ['bag', 'Q', 'Què sé fer', 'A la banda, com vas i com practiques', () => nav('skills')],
     ['note', 'C', 'La cançó', raw ? `Ara: ${raw.titol}` : 'Tria amb quina cançó aprens', () => nav('song')],
     ['drum', 'B', 'Toca amb la banda', 'Qualsevol carta, fins que diguis prou', () => nav('cards', { mode: 'free' })],
     ['clock', 'T', 'Entrenador de tempo', 'La banda calla: aguanta el pols', () => nav('cards', { mode: 'tempo' })],
     ['palette', 'E', "Inspirador d'estils", 'Del rock a la bossa nova', () => nav('styles')],
-    ['chart', 'P', 'El meu perfil', 'Com vas i què et convé practicar', () => nav('profile')],
     ['gear', 'S', 'Configuració', 'La bateria i el retard del so', () => nav('setup')],
     ['book', 'A', 'Com es juga', 'La carta, escoltar i tocar', () => nav('howto')],
   ];
@@ -333,8 +336,6 @@ SCREENS.home = (root) => {
       <div class="np-cards"><div class="thumbs big-first n${Math.min(4, cards.length + (hasSolo ? 1 : 0))}">${cards.slice(0, 3).map((c) => `<div class="thumb">${thumb(c)}</div>`).join('')}${hasSolo ? '<div class="thumb thumb-solo">SOLO</div>' : ''}</div></div>
       <div class="np-side">
         <div class="home-map">
-          <h3>Com fer-ho</h3>
-          <ul class="howto-tips">${(st.com ?? []).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
           ${raw && stepSong(st, song).form ? `<h3>On canvia la bateria a la cançó</h3>${songMap(st, song, r?.choice)}` : ''}
           <h3>Nivell ${L.n}: els passos</h3>
           <ol class="lvl-steps">${L.passos.map((p) => `<li class="${stepDone(p.id) ? 'ok' : p.id === st.id ? 'now' : ''}"><span>${stepDone(p.id) ? '✓' : p.id.slice(-1).toUpperCase()}</span>${esc(p.titol)}</li>`).join('')}</ol>
@@ -358,7 +359,7 @@ SCREENS.home = (root) => {
   menu.forEach((m, i) => { acts[`m${i}`] = m[4]; });
   bind(root, acts);
   S.screenKeys = Object.fromEntries([...menu.map((m) => [m[1].toLowerCase(), m[4]]), ['j', () => nav('who')], ['g', () => (raw ? openStep('canco') : nav('song'))]]);
-  setKeys([['Enter', raw ? 'continua el full de ruta' : 'tria la cançó'], ['↑↓←→', 'moure'], ['G', 'cançó sencera'], ['R Q C B T E P S A', 'dreceres']]);
+  setKeys([['Enter', raw ? 'continua el full de ruta' : 'tria la cançó'], ['↑↓←→', 'moure'], ['G', 'cançó sencera'], ['R Q C B T E S A', 'dreceres']]);
 };
 
 // ---- Com es juga (la primera vegada, i des de l'inici amb A) ------------------------------------------------------
@@ -455,7 +456,7 @@ SCREENS.song = (root, params) => {
     const parts = structure(raw);
     prev.innerHTML = `<h3>La cançó</h3><div class="big">${esc(raw.titol)}</div><div class="muted">${esc(raw.artista || '')}</div>
       <div class="meta"><span>Tempo ${esc(raw.tempo)}${sp && sp.songTempo !== Number(raw.tempo) ? ` (per a la bateria, ${sp.songTempo})` : ''}</span><span>${esc(raw.metre || '4/4')}</span><span>${esc(raw.estil || 'pop')}${sp ? ' → banda ' + esc(BANDS[sp.band]?.name ?? sp.band) : ''}</span>${sp ? `<span>${sp.bars.length} compassos</span>` : ''}</div>
-      ${raw.midi ? `<p class="small muted">🎹 Del MIDI: sona la cançó sense bateria${raw.melodia ? `, amb la melodia (${esc(raw.melodia)}) ben clara` : ' (no he trobat quina pista és la melodia)'}.</p>` : ''}
+      ${raw.midi ? `<p class="small muted">Del MIDI: sona la cançó sense bateria${raw.melodia ? `, amb la melodia (${esc(raw.melodia)}) ben clara` : ' (no he trobat quina pista és la melodia)'}.</p>` : ''}
       ${ok ? '' : `<p class="muted">És en ${esc(raw.metre)}: el joc de bateria no fa aquest compàs.</p>`}
       ${sp ? (() => {
         // El patró amb què la tocaràs: el del pas que et toca ara (i el patró propi de la cançó, si en porta)
@@ -549,9 +550,9 @@ SCREENS.song = (root, params) => {
       try {
         const list = await listLibrary(c);
         saveCode(c);
-        libMsg(list.length ? `${list.length} cançons. 🥁 = porta patró de bateria.` : 'La biblioteca és buida.');
+        libMsg(list.length ? `${list.length} cançons. «Bateria» = porta patró de bateria.` : 'La biblioteca és buida.');
         if (!$('lib-list')) return;
-        $('lib-list').innerHTML = list.map((it, i) => `<button type="button" class="item" data-i="${i}" data-key="b:${esc(it.id)}"><span class="ic">${icon('cloud')}</span><span class="tx"><b>${esc(it.titol || it.nom)}</b><small>${esc(it.artista || '')}${it.autor ? ' · ' + esc(it.autor) : ''}</small></span>${(it.instruments ?? []).includes('bateria') ? '<span class="k">🥁</span>' : ''}</button>`).join('');
+        $('lib-list').innerHTML = list.map((it, i) => `<button type="button" class="item" data-i="${i}" data-key="b:${esc(it.id)}"><span class="ic">${icon('cloud')}</span><span class="tx"><b>${esc(it.titol || it.nom)}</b><small>${esc(it.artista || '')}${it.autor ? ' · ' + esc(it.autor) : ''}</small></span>${(it.instruments ?? []).includes('bateria') ? '<span class="k">Bateria</span>' : ''}</button>`).join('');
         const loaded = new Map();
         const load = async (it) => {
           if (loaded.has(it.id)) return loaded.get(it.id);
@@ -592,12 +593,12 @@ SCREENS.map = (root, params) => {
   const cur = stepById(recommended()).level.n;
   root.classList.add('poster-scr');
   root.innerHTML = `<div class="poster">
-    <div class="poster-head"><button type="button" class="back" data-back tabindex="-1">← Enrere</button><span class="w1">PERCUSSIÓ</span><span class="w2">BATERIA</span><span class="w3">FULL DE RUTA · NIVELLS</span></div>
+    <div class="poster-head"><button type="button" class="back" data-back tabindex="-1">← Enrere</button><span class="pic">${icon('drum')}</span><span class="w1">Bateria</span><span class="w2">Percussió</span><span class="w3">FULL DE RUTA · NIVELLS</span></div>
     <div class="poster-grid">${ROUTE.map((L) => {
       const d = levelDone(L);
       return `<button type="button" class="ptile${L.n === cur ? ' cur' : ''}${d === L.passos.length ? ' done' : ''}" data-act="lv" data-n="${L.n}" data-key="lv${L.n}"${L.n === cur ? ' data-autofocus' : ''}><span class="num">${d === L.passos.length ? '✓' : L.n}</span><b>${esc(L.titol)}</b><small>${esc(L.sub)}</small><span class="pb"><span class="bar"><i style="width:${(d / L.passos.length) * 100}%"></i></span>${d}/${L.passos.length}</span><span class="pi">${icon(L.icon)}</span></button>`;
     }).join('')}</div>
-    <div class="poster-foot"><span>ROCKIN · [R]EVOLUCIONEM LA MÚSICA${currentSong() ? ' · ' + esc(currentSong().titol.toUpperCase()) : ''}</span>${pathDone() ? `<em class="path-end-foot">${esc(PATH_END)}</em>` : '<em>Pugem de nivell?</em>'}</div>
+    <div class="poster-foot"><img src="assets/brand/rockin-wordmark-dark.png" alt="Rockin">${pathDone() ? `<em class="path-end-foot">${esc(PATH_END)}</em>` : '<em>Pugem de nivell?</em>'}</div>
   </div>`;
   bind(root, { lv: (el) => nav('level', { n: Number(el.dataset.n) }) });
   setKeys([['↑↓←→', 'nivell'], ['Enter', 'obre el nivell'], ['Esc', 'enrere']]);
@@ -657,17 +658,21 @@ SCREENS.skills = (root, params) => {
   const nx = stepById(recommended());
   const k = Math.min(9, params.k ?? Math.max(0, nx.level.n - 1));
   const raw = currentSong();
-  root.innerHTML = `${head('Què sé fer', 'El que has desbloquejat al full de ruta i què vol dir quan toques amb la teva banda.', '<button type="button" class="btn btn-ghost" data-act="print" tabindex="-1">Imprimeix <kbd>I</kbd></button>')}
+  const tab = params.tab ?? 'banda';
+  root.innerHTML = qsfHead(tab);
+  if (tab !== 'banda') { qsfBody(root, tab); return; }
+  root.innerHTML += `
     <div class="scr-body skills">
-      <div class="panel col"><h3>Nivells</h3><div class="list scroll">${levels.map((x, i) => `<button type="button" class="item${x.done ? ' done' : ''}${x.unlocked ? '' : ' dim'}${i === k ? ' sel' : ''}" data-act="lv" data-k="${i}" data-key="sk${i}"${i === k ? ' data-autofocus' : ''}><span class="ic">${x.done ? icon('check') : `<b>${x.level.n}</b>`}</span><span class="tx"><b>${esc(x.level.titol)}</b><small>${x.ok.length} de ${x.level.passos.length} passos${x.tempo ? ` · fins a ${x.tempo} bpm` : ''}</small></span><span class="st">${x.done ? '✓' : x.unlocked ? '◐' : '🔒'}</span></button>`).join('')}</div></div>
+      <div class="panel col"><h3>Nivells</h3><div class="list scroll">${levels.map((x, i) => `<button type="button" class="item${x.done ? ' done' : ''}${x.unlocked ? '' : ' dim'}${i === k ? ' sel' : ''}" data-act="lv" data-k="${i}" data-key="sk${i}"${i === k ? ' data-autofocus' : ''}><span class="ic">${x.done ? icon('check') : `<b>${x.level.n}</b>`}</span><span class="tx"><b>${esc(x.level.titol)}</b><small>${x.ok.length} de ${x.level.passos.length} passos${x.tempo ? ` · fins a ${x.tempo} bpm` : ''}</small></span><span class="st">${x.done ? '✓' : x.unlocked ? '◐' : '○'}</span></button>`).join('')}</div></div>
       <div class="panel col skill-detail scroll" id="sk-detail"></div>
       <div class="panel col scroll bag">
         <div class="bag-top"><div><small>Cançó</small><b>${esc(raw?.titol ?? '—')}</b></div><div><small>Nivells desbloquejats</small><b>${on.length} de 10</b></div><div><small>Ara treballes</small><b>${esc(stepCode(nx))} · ${esc(nx.titol)}</b></div></div>
         ${pathDone() ? `<p class="path-end">${esc(PATH_END)}</p>` : ''}
         <h3>${icon('bag').replace('<svg', '<svg width="15" height="15"')} A la banda ja pots…</h3>
         ${on.length ? `<ul>${on.map((x) => `<li><span class="num">${x.level.n}</span>${esc(x.banda)}</li>`).join('')}</ul>` : '<p class="muted">Encara res: comença pel nivell 1. Un pas compta quan el toques com a mínim a «A prop».</p>'}
-        <h3 class="path-h">Com tries el teu camí</h3>
-        ${pathChoicesHtml(player())}
+        <h3 class="path-h">Com practiques</h3>
+        ${(() => { const L = (player()?.choices ?? []).filter((c) => c.choice); const ins = L.length >= MIN_CHOICES ? pathInsights(L) : []; return ins.length ? `<ul class="est-ins"><li>${esc(ins[0])}</li></ul>` : ''; })()}
+        <p class="muted small">Com et van les estratègies que tries per practicar: a la pestanya <b>Com vas</b> <kbd>2</kbd>.</p>
       </div>
     </div>`;
   const show = (i) => {
@@ -676,17 +681,17 @@ SCREENS.skills = (root, params) => {
     root.querySelectorAll('[data-act="lv"]').forEach((el) => el.classList.toggle('sel', Number(el.dataset.k) === i));
     const cards = [...new Set(x.ok.flatMap((p) => { const b = p.plan; return [b.groove, b.first?.card, b.fill?.card, b.vary?.card, b.stop?.card, ...(b.parts ?? [])]; }).filter((id) => id && id !== 'style' && cardById(id)))];
     $('sk-detail').innerHTML = `<span class="lvl-tag"><span class="num">${x.level.n}</span>Nivell ${x.level.n}</span><h2 class="sk-title">${esc(x.level.titol)}</h2><p class="muted">${esc(x.level.sub)}</p>
-      <p class="sk-banda${x.unlocked ? '' : ' off'}">${x.unlocked ? esc(x.banda) : `🔒 ${esc(BANDA_TXT(x.level.n))}`}</p>
+      <p class="sk-banda${x.unlocked ? '' : ' off'}">${x.unlocked ? esc(x.banda) : `${esc(BANDA_TXT(x.level.n))}`}</p>
       <ul class="sk-steps">${x.level.passos.map((p) => { const st = stepState(p.id); return `<li class="${st ?? ''}">${st === 'ok' ? '✓' : st === 'gairebe' ? '◐' : '·'} ${esc(p.titol)}${routeRec(p.id) ? ` ${achPill(routeRec(p.id).stars, 'sm')}` : ''}</li>`; }).join('')}</ul>
       ${cards.length ? `<h3>Cartes que ja toques</h3><div class="sk-cards">${cards.map((id) => `<div class="thumb">${thumb(cardById(id))}</div>`).join('')}</div>` : ''}`;
   };
   root.querySelectorAll('[data-act="lv"]').forEach((el) => el.addEventListener('focus', () => show(Number(el.dataset.k))));
-  bind(root, { lv: (el) => nav('level', { n: levels[Number(el.dataset.k)].level.n }), print: () => window.print() });
+  bind(root, { lv: (el) => nav('level', { n: levels[Number(el.dataset.k)].level.n }), print: () => window.print(), ...qsfTabActs() });
   show(k);
-  S.screenKeys = { i: () => window.print() };
-  setKeys([['↑↓', 'nivell'], ['Enter', 'obre el nivell'], ['I', 'imprimeix'], ['Esc', 'enrere']]);
+  S.screenKeys = { i: () => window.print(), ...qsfTabKeys() };
+  setKeys([['1 2 3', 'pestanya'], ['↑↓', 'nivell'], ['Enter', 'obre el nivell'], ['I', 'imprimeix'], ['Esc', 'enrere']]);
 };
-const BANDA_TXT = (n) => `Quan el desbloquegis: ${skillSummary({ state: () => 'ok', rec: () => null })[n - 1].banda.charAt(0).toLowerCase()}${skillSummary({ state: () => 'ok', rec: () => null })[n - 1].banda.slice(1)}`;
+const BANDA_TXT = (n) => `Quan et surti: ${skillSummary({ state: () => 'ok', rec: () => null })[n - 1].banda.charAt(0).toLowerCase()}${skillSummary({ state: () => 'ok', rec: () => null })[n - 1].banda.slice(1)}`;
 
 // ---- Tria de carta (toca amb la banda / entrenador de tempo) -------------------------------------------------------
 function cardTiles(ids, act, { stars } = {}) {
@@ -709,7 +714,7 @@ SCREENS.cards = (root, params) => {
     : 'Tria una carta: la banda tocarà fins que diguis prou.';
   root.innerHTML = `${head(tempo ? 'Entrenador de tempo' : 'Toca amb la banda', esc(sub))}
     <div class="scr-body picker">
-      <div class="panel col"><h3>Cartes</h3><div class="list scroll">${groups.map(([name, ids], i) => `<button type="button" class="item${i === g ? ' sel' : ''}" data-act="g" data-g="${i}" data-key="g${i}"${i === g ? ' data-autofocus' : ''}><span class="tx"><b>${esc(name)}</b><small>${ids.length} cartes · ${ids.filter(unlocked).length} desbloquejades</small></span></button>`).join('')}</div></div>
+      <div class="panel col"><h3>Cartes</h3><div class="list scroll">${groups.map(([name, ids], i) => `<button type="button" class="item${i === g ? ' sel' : ''}" data-act="g" data-g="${i}" data-key="g${i}"${i === g ? ' data-autofocus' : ''}><span class="tx"><b>${esc(name)}</b><small>${ids.length} cartes · ${ids.filter(unlocked).length} ja et surten</small></span></button>`).join('')}</div></div>
       <div class="panel col scroll" id="pick-grid">${cardTiles(groups[g][1], 'card')}</div>
     </div>`;
   const open = (id) => {
@@ -903,7 +908,7 @@ function openStep(id, opts = {}) {
     songTempo: song.songTempo,
     band: M.div === 3 && !['shuffle', 'swing', 'balada12'].includes(song.band) ? 'balada12' : song.band,
     metre: M.name,
-    supports: p?.routeSupports ?? 1,
+    supports: p?.routeSupports ?? 0,
     viewType: step.id === 'canco' ? 'guio' : (p?.viewType === 'guio' ? 'score' : p?.viewType ?? 'score'),
     metronome: step.level.n === 1 && !rec,
     quiet: false,
@@ -932,7 +937,7 @@ function openMission(cardId) {
     metre: c.grid === 12 ? '12/8' : '4/4',
     tempo: m?.lastTempo || L?.tempo || 85,
     band: p?.bands[cardId] ?? defaultBand(cardId),
-    supports: (L && p?.supports[L.id]) ?? L?.supports ?? 1,
+    supports: (L && p?.supports[L.id]) ?? 0,
     viewType: p?.viewType ?? 'score',
     metronome: false,
     quiet: false,
@@ -956,7 +961,7 @@ function openFree(cardId) {
     metre: c.grid === 12 ? '12/8' : '4/4',
     tempo: store.mission(cardId)?.lastTempo || L?.tempo || Math.min(110, styleOf(cardId)?.tempo ?? 90),
     band: player()?.bands[cardId] ?? defaultBand(cardId),
-    supports: 1,
+    supports: 0,
     viewType: player()?.viewType ?? 'score',
     metronome: false,
     quiet: false,
@@ -981,7 +986,7 @@ function openTempo(cardId) {
     metre: c.grid === 12 ? '12/8' : '4/4',
     tempo: store.mission(cardId)?.lastTempo || L?.tempo || Math.min(110, st?.tempo ?? 90),
     band: st?.band ?? player()?.bands[cardId] ?? defaultBand(cardId),
-    supports: 1,
+    supports: 0,
     viewType: player()?.viewType ?? 'score',
     metronome: false,
     quiet: false,
@@ -1009,7 +1014,7 @@ function openStyleCard(cardId) {
     tempo: saved?.lastTempo || start,
     styleTempo: st?.tempo ?? 100,
     band: st?.band ?? defaultBand(cardId),
-    supports: 1,
+    supports: 0,
     viewType: p?.viewType ?? 'score',
     metronome: false,
     quiet: false,
@@ -1078,7 +1083,8 @@ function introText() {
   if (P.mode === 'route') {
     const st = P.step;
     const v = st.voice ? ` <b>${st.voice === 'sing' ? 'I canta!' : 'I compta en veu alta!'}</b>` : '';
-    return `${esc(st.text)}${v}`;
+    const com = st.com?.length ? ` <span class="coach-com">${st.com.map(esc).join(' ')}</span>` : '';
+    return `${esc(st.text)}${v}${com}`;
   }
   if (P.mode === 'tempo') return 'Escoltes tres compassos, entres, i després la banda començarà a callar. <b>Continua tocant</b> quan calli!';
   if (P.mode === 'style' && P.style) return esc(P.style.text);
@@ -1315,8 +1321,9 @@ function saveSupports() {
 /** Què es veu al costat de la carta: partitura, pista o res. */
 function applyView() {
   const P = S.play;
-  const vt = P.supports === 0 ? 'none' : P.viewType;
+  const vt = P.viewType === 'guio' ? 'guio' : P.supports === 0 ? 'none' : P.viewType;
   document.querySelector('.stage').dataset.vt = vt;
+  document.querySelector('.play-main').dataset.vt = vt;
   for (const b of document.querySelectorAll('.vt')) b.setAttribute('aria-pressed', String(b.dataset.vt === vt));
   $('hints').checked = P.supports >= 2;
   $('hints').disabled = P.supports === 0 || !!(S.session && !S.session.finished);
@@ -1344,6 +1351,8 @@ function setGoButton(state) {
   b.disabled = state === 'ending';
   b.classList.toggle('running', state === 'running');
   b.classList.toggle('loading', state === 'loading');
+  // mentre sona, només la carta i la bateria: la resta s'amaga
+  document.body.classList.toggle('is-playing', state === 'running' || state === 'ending');
   b.textContent = state === 'running' ? (S.play?.mode === 'free' ? '■ Prou, ja he acabat' : '■ Para') : state === 'ending' ? 'Acabant…' : state === 'loading' ? 'Carregant els sons…' : '▶ Escolta i toca';
   for (const el of document.querySelectorAll('#play-controls select, #play-controls input, #play-controls .step')) el.disabled = state !== 'idle';
 }
@@ -1458,7 +1467,7 @@ function loop() {
   const solo = info?.kind === 'play' && !!info.solo;
   if (solo !== S.inSolo) { S.inSolo = solo; document.querySelector('.stage').classList.toggle('solo', solo); }
   if (P.mode === 'tempo' && S.trainer) S.trainer.check(s, pos);
-  const vt = P.supports === 0 ? 'none' : P.viewType;
+  const vt = P.viewType === 'guio' ? 'guio' : P.supports === 0 ? 'none' : P.viewType;
   if (hiding) { /* res */ } else if (vt === 'lanes') lanes.draw(s, pos, { big });
   else if (vt === 'score') notation.update(s, pos, { hitsVersion: s.judge.hits.length, statusVersion: S.judged });
 
@@ -1491,10 +1500,12 @@ function loop() {
   if (info && S.lastBarShown !== pos.bar) {
     S.lastBarShown = pos.bar;
     if (P.mode === 'route') stripAt(info.kind === 'play' ? info.j % P.bars.length : null);
-    if (info.kind === 'demo') setCoach(`<b>Escolta.</b> El joc toca ${info.card?.brk ? 'el break' : 'la carta'} amb la banda: mira com la pilota salta per la carta.`, 'demo');
+    if (info.kind === 'demo') setCoach(P.mode === 'route' && P.step?.com?.length && !info.card?.brk
+      ? `<b>Escolta i fixa-t’hi.</b> ${P.step.com.map(esc).join(' ')}`
+      : `<b>Escolta.</b> El joc toca ${info.card?.brk ? 'el break' : 'la carta'} amb la banda: mira com la pilota salta per la carta.`, 'demo');
     else if (info.kind === 'count') setCoach(info.entryBreak ? '<b>Prepara’t.</b> El break t’avisa: al compàs següent entres tu!' : `<b>Prepara’t.</b> ${sticksWord(true)} baquetes i entres tu!`, 'count');
     else if (info.kind === 'play' && P.mode === 'tempo') {
-      setCoach(info.quiet ? '<b>🤫 La banda calla.</b> Continua tocant la carta, sense parar.' : S.trainer?.message ?? '<b>Ara tu!</b> Toca amb la banda.', info.quiet ? 'count' : 'play');
+      setCoach(info.quiet ? '<b>La banda calla.</b> Continua tocant la carta, sense parar.' : S.trainer?.message ?? '<b>Ara tu!</b> Toca amb la banda.', info.quiet ? 'count' : 'play');
     } else if (info.kind === 'play') {
       const total = Number.isFinite(P.playBars) ? ` · compàs ${info.j + 1} de ${P.playBars}` : ` · compàs ${info.j + 1}`;
       const part = info.part ? ` <b>${esc(info.part)}</b> ·` : '';
@@ -1503,7 +1514,7 @@ function loop() {
         let extra = info.quiet ? ' La banda calla: mantén el temps tu.' : info.stop ? ' Marca amb la banda!' : info.card?.brk ? ' Ara el break!' : '';
         const nb = P.mode === 'route' && P.form ? P.bars[(info.j + 1) % P.bars.length] : null;
         if (nb?.partStart && info.j + 1 < P.bars.length) extra += ` <b>→ Ve: ${esc(partLabel(nb.part) || 'part nova')}</b>`;
-        setCoach(`<b>Ara tu!</b>${part}${total}.${extra}${P.step?.voice ? (P.step.voice === 'sing' ? ' 🎤 Canta!' : ' 🎤 Compta!') : ''}`, 'play');
+        setCoach(`<b>Ara tu!</b>${part}${total}.${extra}${P.step?.voice ? (P.step.voice === 'sing' ? ' Canta!' : ' Compta!') : ''}`, 'play');
       }
     } else if (info.kind === 'end') setCoach('Final!', 'end');
   }
@@ -1538,6 +1549,13 @@ function setCoach(html, kind = '') {
   const c = $('coach');
   c.innerHTML = html;
   c.dataset.kind = kind;
+  // Escoltes o toques: s'ha de veure d'un cop d'ull (com a guitarra i baix)
+  const phase = { demo: 'listen', count: 'ready', play: 'play', solo: 'play' }[kind] ?? '';
+  const b = $('phase-badge');
+  if (document.body.dataset.phase !== phase) {
+    if (phase) document.body.dataset.phase = phase; else delete document.body.dataset.phase;
+    b.textContent = { listen: '🎧 Escolta · no toquis', ready: '✋ Prepara\'t', play: '🥁 Ara tu' }[phase] ?? '';
+  }
 }
 
 // Veredictes sobre la pista
@@ -1590,6 +1608,17 @@ function finish(sum) {
 
   const p = player();
   const wasPathDone = pathDone();
+  // «Ja ho tens!» només sense ajuda (només la carta). Amb ajuda, com a molt «A prop»: no es desbloqueja res.
+  const helped = P.mode !== 'tempo' && P.supports > 0 && P.viewType !== 'guio';
+  if (helped && sum.stars >= 3) sum.stars = 2;
+  // Si amb ajuda ja surt, la propera vegada se'n treu una (l'ajuda es retira sola)
+  let fadeMsg = '';
+  if (helped && sum.stars >= 2) {
+    P.supports -= 1;
+    saveSupports();
+    applyView();
+    fadeMsg = P.supports === 0 ? '➡️ La propera vegada, només la carta.' : '➡️ La propera vegada, sense els pads encesos.';
+  }
   const prevStars = (P.mode === 'route' ? p?.route?.[P.step.id]?.stars : P.mode === 'style' ? p?.styleCards?.[P.cardId]?.stars : P.mode === 'mission' ? store.mission(P.cardId)?.stars : 0) ?? 0;
   let rec = null;
   if (P.mode === 'mission' && sum.total) rec = store.recordAttempt(P.cardId, { stars: sum.stars, score: sum.score, tempo: P.tempo });
@@ -1653,17 +1682,17 @@ function finish(sum) {
   if (newly.length) {
     const c = cardById(newly[0]);
     const all = ALL_PATTERNS();
-    ub.innerHTML = `<div class="unlock-card">${thumb(c)}</div><div><b>🔓 Patró desbloquejat!</b><span>${esc(cardLabel(c))}${c.title && !c.style ? ' · ' + esc(c.title) : ''}${newly.length > 1 ? ` (i ${newly.length - 1} més)` : ''}</span><small>Ja en tens ${all.filter(unlocked).length} de ${all.length}. Els veuràs al teu perfil.</small></div>`;
+    ub.innerHTML = `<div class="unlock-card">${thumb(c)}</div><div><b>Patró desbloquejat!</b><span>${esc(cardLabel(c))}${c.title && !c.style ? ' · ' + esc(c.title) : ''}${newly.length > 1 ? ` (i ${newly.length - 1} més)` : ''}</span><small>Ja en tens ${all.filter(unlocked).length} de ${all.length}. Els veuràs a «Què sé fer».</small></div>`;
   }
   // 1. Nivell (a l'entrenador de tempo, segons el silenci més llarg que has aguantat)
   const ach = T ? (T.record >= 8 ? 2 : T.record >= 4 ? 1 : 0) : achOf(sum.stars);
   const nBars = (n) => `${n} ${n === 1 ? 'compàs' : 'compassos'}`;
   $('res-level').innerHTML = `<span class="ach-pill big a${ach}">${ACH_NAME[ach]}</span>`
     + (T ? `<ul class="tempo-rounds">${T.rounds.map((g) => `<li class="${g.pass ? 'ok' : 'ko'}">${g.pass ? '✓' : '✗'} ${g.len} c.${g.drift != null ? ` · ${g.drift > 0 ? '+' : ''}${Math.round(g.drift)} ms` : ''}</li>`).join('')}</ul>` : '');
-  const bars = sum.bars ? `${sum.cleanBars} de ${sum.bars} compassos nets` : 'No hi ha hagut prou compassos per jutjar.';
+  const bars = sum.bars ? `${sum.cleanBars} de ${sum.bars} compassos bé` : 'Massa curt per jutjar.';
   $('res-line').textContent = T
-    ? (T.record ? `Has aguantat ${nBars(T.record)} en silenci · tempo ${P.tempo}` : `Encara no has aguantat cap silenci · tempo ${P.tempo}`)
-    : sum.total ? `${bars} · ${Math.round(sum.score * 100)} % de precisió · tempo ${P.tempo}` : bars;
+    ? (T.record ? `🔇 ${nBars(T.record)} en silenci · tempo ${P.tempo}` : `🔇 Cap silenci aguantat · tempo ${P.tempo}`)
+    : sum.total ? `${bars} · tempo ${P.tempo}` : bars;
 
   const rows = Object.entries(sum.byCls).map(([cls, s]) => {
     const lane = PIECES[cls === 'oh' ? 'oh' : cls]?.lane ?? cls;
@@ -1675,40 +1704,35 @@ function finish(sum) {
   $('res-needle').style.left = `${tcPos(sum.meanMs)}%`;
   $('res-mean').textContent = sum.dts.length ? (Math.abs(sum.meanMs) < 12 ? 'Al seu lloc' : `${sum.meanMs < 0 ? 'Avançat' : 'Endarrerit'} ${Math.round(Math.abs(sum.meanMs))} ms`) : '';
 
-  const tips = [...sum.tips];
   // Si tots els cops van desplaçats igual, és el retard de l'equip (teclat, altaveus), no de qui toca.
   const deviceLag = sum.dts.length >= 10 && Math.abs(sum.meanMs) > 35 && sum.sdMs < 45 ? Math.round(sum.meanMs) : 0;
-  if (deviceLag) tips.splice(0, tips.length, ...tips.filter((t) => !/avançat|endarrerit/.test(t)));
-  if (deviceLag) tips.unshift(`Tots els cops cauen uns ${Math.abs(deviceLag)} ms ${deviceLag > 0 ? 'tard' : 'aviat'}, i tots igual: segurament és el retard de l'ordinador o dels altaveus, no teu. Prem «Compensa el retard».`);
-  // 2. Què t'ha faltat (només el que el jutge ha mesurat)
+  // 2. Què t'ha faltat: com a molt 3 frases curtes amb un símbol (el detall és a «Peça a peça»)
   const missing = [];
-  if (T) {
+  const add = (icon, text, sub = '') => missing.push({ icon, text, sub });
+  if (sum.total >= 8 && !S.session.judge.hits.length) {
+    add('🔌', 'No arriba cap cop', S.hasMidi ? 'Revisa el cable USB' : 'Teclat: Espai bombo · F caixa · J charles');
+  } else if (T) {
     for (const g of T.rounds.filter((x) => !x.pass).slice(-2)) {
-      missing.push(g.drift != null && Math.abs(g.drift) > 20
-        ? `Després de ${nBars(g.len)} de silenci, has tornat ${Math.round(Math.abs(g.drift))} ms ${g.drift < 0 ? 'avançat' : 'endarrerit'} (${Math.round(g.rate * 100)} % dels cops al lloc).`
-        : `Durant ${nBars(g.len)} de silenci, només el ${Math.round(g.rate * 100)} % dels cops han caigut al lloc.`);
+      add('🔇', `${nBars(g.len)} en silenci`, g.drift != null && Math.abs(g.drift) > 20 ? `Has tornat ${g.drift < 0 ? 'avançat ⏩' : 'endarrerit ⏪'}` : `${Math.round(g.rate * 100)} % al lloc`);
     }
   } else if (sum.total) {
-    if (sum.worst) missing.push(`${capFirst(CLS_NAME[sum.worst.cls])}: només el ${Math.round(sum.worst.r * 100)} % dels cops al lloc.`);
-    if (!deviceLag && sum.dts.length >= 6 && Math.abs(sum.meanMs) > 22) missing.push(`Vas ${sum.meanMs < 0 ? 'avançat' : 'endarrerit'}: uns ${Math.round(Math.abs(sum.meanMs))} ms de mitjana.`);
+    if (deviceLag) add('🖥️', 'Retard de l’ordinador', 'No és teu: prem «Compensa el retard»');
+    if (sum.worst && sum.worst.r < 0.75) add('👀', `Fixa’t en ${CLS_NAME[sum.worst.cls]}`, `${Math.round(sum.worst.r * 100)} % al lloc`);
+    if (!deviceLag && sum.dts.length >= 6 && Math.abs(sum.meanMs) > 22) add(sum.meanMs < 0 ? '⏩' : '⏪', sum.meanMs < 0 ? 'Vas avançat' : 'Vas endarrerit', sum.meanMs < 0 ? 'Espera el cop' : 'Prepara el cop abans');
     const wr = new Map();
     for (const h of S.session.judge.hits) if (h.kind === 'wrong') wr.set(h.cls, (wr.get(h.cls) ?? 0) + 1);
-    const [wCls, wN] = [...wr.entries()].sort((a, b) => b[1] - a[1])[0] ?? [];
-    if (wN >= 2) missing.push(`${wN} vegades has tocat ${CLS_NAME[wCls]} quan tocava una altra peça.`);
-    if (sum.extras > Math.max(2, sum.total * 0.15)) missing.push(`${sum.extras} cops de més, fora de les rodones de la carta.`);
-    if (sum.missed > Math.max(2, sum.total * 0.15)) missing.push(`${sum.missed} rodones de ${sum.total} han passat sense cop.`);
-    if (sum.ghosts && sum.loud > sum.ghosts / 2) missing.push(`Les notes fantasma han sonat massa fortes (${sum.loud} de ${sum.ghosts}).`);
-    if (!missing.length && ach < 2 && sum.bars > sum.cleanBars) missing.push(`${nBars(sum.bars - sum.cleanBars)} amb algun error.`);
+    const [wCls, wN] = [...wr.entries()].sort((x, y) => y[1] - x[1])[0] ?? [];
+    if (wN >= 2) add('🔀', 'Canvies de peça', `${capFirst(CLS_NAME[wCls])} on no tocava`);
+    if (sum.extras > Math.max(2, sum.total * 0.15)) add('➕', 'Cops de més', 'Només les rodones');
+    if (sum.missed > Math.max(2, sum.total * 0.15)) add('➖', 'Et deixes cops', `${sum.missed} de ${sum.total} sense tocar`);
+    if (sum.ghosts && sum.loud > sum.ghosts / 2) add('🤫', 'Fantasmes més fluixes', 'Gairebé acariciar la caixa');
+    if (!missing.length && ach === 2 && sum.sdMs < 18) add('👍', 'Temps molt regular');
   }
-  // Cap cop: segurament la bateria no envia notes (o no s'han fet servir les tecles)
-  if (sum.total >= 8 && !S.session.judge.hits.length) tips.unshift(S.hasMidi ? 'No ha arribat cap cop de la bateria. Revisa el cable USB i, a la configuració, toca un pad per veure si s\'encén.' : 'No ha arribat cap cop. Sense bateria, toca amb el teclat: Espai bombo, F caixa, J charles.');
   const poor = sum.stars === 0 || sum.cleanBars < sum.bars / 2;
-  if (P.mode === 'route' && P.step.id !== 'canco' && sum.stars >= 2 && P.tempo < P.songTempo) tips.push(`El tempo de la cançó és ${P.songTempo}: quan vulguis, puja-hi a poc a poc.`);
-  // «Què t'ha faltat»: el que ha mesurat el jutge i, a sota, els seus consells (informació, no decisió)
+  if (P.mode === 'route' && P.step.id !== 'canco' && sum.stars >= 2 && P.tempo < P.songTempo) add('🐇', `La cançó va a ${P.songTempo}`, 'Puja a poc a poc');
   const mBox = $('res-missing');
-  mBox.hidden = !missing.length && !tips.length;
-  $('res-missing-list').innerHTML = missing.slice(0, 3).map((t) => `<li>${esc(t)}</li>`).join('');
-  $('res-tips').innerHTML = tips.slice(0, 3).map((t) => `<li>${esc(t)}</li>`).join('');
+  mBox.hidden = !missing.length;
+  mBox.innerHTML = missing.slice(0, 3).map((m) => `<li><span class="ic" aria-hidden="true">${m.icon}</span><span><b>${esc(m.text)}</b>${m.sub ? `<small>${esc(m.sub)}</small>` : ''}</span></li>`).join('');
 
   // Quantes vegades seguides queda «En procés» (per a la proposta que el joc es guarda sense mostrar-la)
   const achKey = P.mode === 'route' ? P.step.id : P.mode === 'tempo' ? 'tempo' : P.mode === 'style' ? `st:${P.cardId}` : P.cardId;
@@ -1726,17 +1750,17 @@ function finish(sum) {
     const st = P.step;
     if (st.voice && sum.stars >= 2 && !rec?.voiceOk) {
       voiceBox.hidden = false;
-      voiceBox.innerHTML = `<p>🎤 ${st.voice === 'sing' ? 'Has pogut cantar mentre tocaves?' : 'Has pogut comptar en veu alta mentre tocaves?'}</p><span class="muted small">Sigues sincer/a: el pas es dona per fet quan ho has pogut fer alhora.</span><div class="row"></div>`;
+      voiceBox.innerHTML = `<p>${st.voice === 'sing' ? 'Has pogut cantar mentre tocaves?' : 'Has pogut comptar en veu alta mentre tocaves?'}</p><span class="muted small">Sigues sincer/a: el pas es dona per fet quan ho has pogut fer alhora.</span><div class="row"></div>`;
       const vb = (label, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn'; b.textContent = label; b.addEventListener('click', fn); voiceBox.querySelector('.row').appendChild(b); };
       vb('Sí, ho he fet', () => { rec.voiceOk = true; store.save(); voiceBox.innerHTML = `<p>${stepDone(st.id) ? `Pas ${esc(stepCode(st))} fet!` : 'Apuntat.'}</p>`; });
       vb('Encara no', () => { voiceBox.innerHTML = '<p>D’acord: quan ho puguis fer alhora, el pas quedarà fet.</p>'; });
     }
-    if (!wasDone && stepDone(st.id)) news = `Pas ${stepCode(st)} fet! ${levelDone(st.level) === st.level.passos.length ? `Has acabat el nivell ${st.level.n}! 🎉` : ''}`;
+    if (!wasDone && stepDone(st.id)) news = `Pas ${stepCode(st)} fet! ${levelDone(st.level) === st.level.passos.length ? `Has acabat el nivell ${st.level.n}!` : ''}`;
   }
 
   // 3. «Què creus que necessites ara?»: el joc pregunta, no recomana. Cada opció porta directament a fer-ho.
   const opts = [];
-  const opt = (id, label, fn, target = achKey) => opts.push({ id, label, fn, target });
+  const opt = (id, label, fn, target = achKey, ui = {}) => opts.push({ id, label, fn, target, ...ui });
   const setSup = (n) => { P.supports = n; saveSupports(); applyView(); };
   const VT_NAME = { score: 'la partitura', lanes: 'la pista', guio: 'el guió' };
   const maxT = P.mode === 'route' ? P.songTempo : P.mode === 'style' ? P.styleTempo : 200;
@@ -1757,21 +1781,27 @@ function finish(sum) {
   // Ja ho tenies abans d'aquest intent?
   const prevTop = (P.mode === 'route' && wasDone) || prevStars >= 3 || (p?.choices ?? []).some((c) => c.key === achKey && c.level === 2);
 
-  if (slowT) opt('slower', `Baixar el tempo (${slowT})`, () => { setTempo(slowT); retry(); });
-  if (fastT) opt('faster', `Pujar el tempo (${fastT})`, () => { setTempo(fastT); retry(); });
-  if (!(P.mode === 'route' && P.step.id === 'canco')) opt('demo', 'Escoltar-ho primer i tornar-hi', () => retry(false));
-  if (P.supports < 2) opt('helpOn', P.supports === 0 ? `Posar ajuda: ${VT_NAME[P.viewType] ?? 'la partitura'} al costat de la carta` : 'Posar ajuda: els pads s’encenen abans de cada cop', () => { setSup(P.supports + 1); retry(); });
-  if (P.supports > 0) opt('helpOff', P.supports === 2 ? 'Treure ajuda: els pads ja no s’encenen' : 'Treure ajuda: només la carta', () => { setSup(P.supports - 1); retry(); });
-  if (baseStep && sum.worst.cls === 'kk') opt('isolate', `Practicar només el bombo (pas ${stepCode(baseStep)})`, () => openStep(baseStep.id), baseStep.id);
-  else if (baseStep) opt('base', `Tornar al pas ${stepCode(baseStep)} · ${baseStep.titol} (${CLS_NAME[sum.worst.cls]})`, () => openStep(baseStep.id), baseStep.id);
-  if (prevStep && prevStep !== baseStep) opt('prev', `Tornar al pas anterior: ${stepCode(prevStep)} · ${prevStep.titol}`, () => openStep(prevStep.id), prevStep.id);
-  if (prevCard) opt('prev', `Tornar a la carta anterior: ${cardLabel(cardById(prevCard))}`, () => openCard(prevCard), cardKey(prevCard));
-  opt('repeat', 'Repetir igual', () => retry());
-  if (ri >= 0) opt('next', nextStep ? `Passar al següent: ${stepCode(nextStep)} · ${nextStep.titol}` : 'Passar al full de ruta', () => (nextStep ? openStep(nextStep.id) : nav('map')), nextStep?.id ?? null);
-  if (nextCard) opt('next', `Passar a la carta següent: ${cardLabel(cardById(nextCard))}`, () => openCard(nextCard), cardKey(nextCard));
-  if (P.mode === 'tempo') opt('other', 'Triar una altra carta', () => back(), 'tempo');
-  if (P.mode === 'route' && P.step.id === 'canco') opt('other', 'Triar un pas del full de ruta', () => nav('map'), null);
-  if (ach === 2 && (prevTop || (!wasPathDone && pathDone()))) opt('group', 'Ja no cal: ho porto al grup', () => nav(P.mode === 'route' ? 'map' : 'home'), null);
+  // Quatre botons grans (sempre al mateix lloc) i, a sota, els petits. Símbols perquè no calgui llegir.
+  const big = (icon, sub) => ({ big: true, icon, sub });
+  const sm = (icon) => ({ icon });
+  const noDemo = P.mode === 'route' && P.step.id === 'canco';
+  if (slowT) opt('slower', 'Més lent', () => { setTempo(slowT); retry(); }, achKey, big('🐢', `Tempo ${slowT}`));
+  if (noDemo) opt('repeat', 'Torna-ho a intentar', () => retry(), achKey, big('🔁', 'Un altre cop'));
+  else opt('demo', 'Torna-ho a intentar', () => retry(false), achKey, big('🎧', 'Primer l’escoltes'));
+  if (P.supports < 2) opt('helpOn', 'Ajuda', () => { setSup(P.supports + 1); retry(); }, achKey, big('💡', P.supports === 0 ? (VT_NAME[P.viewType] ? capFirst(VT_NAME[P.viewType]) : 'La partitura') : 'Els pads s’encenen'));
+  const bk = (st) => `${stepCode(st)} · ${st.titol}`;
+  if (baseStep && sum.worst.cls === 'kk') opt('isolate', 'Pas anterior', () => openStep(baseStep.id), baseStep.id, big('⏮️', `Només el bombo (${stepCode(baseStep)})`));
+  else if (baseStep) opt('base', 'Pas anterior', () => openStep(baseStep.id), baseStep.id, big('⏮️', bk(baseStep)));
+  else if (prevStep) opt('prev', 'Pas anterior', () => openStep(prevStep.id), prevStep.id, big('⏮️', bk(prevStep)));
+  else if (prevCard) opt('prev', 'Carta anterior', () => openCard(prevCard), cardKey(prevCard), big('⏮️', cardLabel(cardById(prevCard))));
+  if (!noDemo) opt('repeat', 'Repetir igual', () => retry(), achKey, sm('↻'));
+  if (ri >= 0) opt('next', nextStep ? `Pas següent · ${stepCode(nextStep)}` : 'Full de ruta', () => (nextStep ? openStep(nextStep.id) : nav('map')), nextStep?.id ?? null, sm('⏭️'));
+  if (nextCard) opt('next', 'Carta següent', () => openCard(nextCard), cardKey(nextCard), sm('⏭️'));
+  if (fastT && ach >= 1) opt('faster', `Més ràpid · ${fastT}`, () => { setTempo(fastT); retry(); }, achKey, sm('🐇'));
+  if (P.supports > 0) opt('helpOff', 'Menys ajuda', () => { setSup(P.supports - 1); retry(); }, achKey, sm('💡'));
+  if (P.mode === 'tempo') opt('other', 'Una altra carta', () => back(), 'tempo', sm('🃏'));
+  if (P.mode === 'route' && P.step.id === 'canco') opt('other', 'Full de ruta', () => nav('map'), null, sm('🗺️'));
+  if (ach === 2 && (prevTop || (!wasPathDone && pathDone()))) opt('group', 'Ho porto al grup', () => nav(P.mode === 'route' ? 'map' : 'home'), null, sm('🎸'));
 
   // La proposta que hauria fet el joc (la lògica d'abans): es desa, però no es mostra aquí
   const has = (id) => opts.some((o) => o.id === id);
@@ -1791,14 +1821,7 @@ function finish(sum) {
   } else if (T) suggested = ach === 2 ? 'faster' : procStreak >= 2 ? 'slower' : 'repeat';
   if (!has(suggested)) suggested = has(back1) && suggested !== 'repeat' && ach === 0 ? back1 : 'repeat';
 
-  // Entre 4 i 6 opcions, en un ordre fix (no es posa primer la que el joc creu millor)
-  const DROP = ach === 0 ? ['faster', 'helpOff', 'other', has('base') || has('isolate') ? 'prev' : '', 'demo', 'helpOn', 'prev'] : ach === 1 ? ['isolate', 'base', 'demo', 'helpOn', 'other', 'prev'] : ['isolate', 'base', 'demo', 'helpOn', 'slower', 'other', 'prev'];
-  for (const id of DROP) {
-    if (opts.length <= 6) break;
-    const j = opts.findIndex((o) => o.id === id && o.id !== suggested);
-    if (j >= 0) opts.splice(j, 1);
-  }
-  opts.sort((a, b) => CHOICE_IDS.indexOf(a.id) - CHOICE_IDS.indexOf(b.id));
+  // Ordre fix: els quatre grans sempre al mateix lloc (no es posa primer la que el joc creu millor)
 
   // Registre de decisions: el nivell del següent intent relacionat diu si la tria ha funcionat
   let entry = null;
@@ -1817,7 +1840,7 @@ function finish(sum) {
     }
     const where = P.mode === 'route' ? (P.step.id === 'canco' ? 'a la cançó sencera' : `al pas ${stepCode(P.step)} (${P.step.titol})`)
       : T ? 'a l’entrenador de tempo' : P.mode === 'style' ? `a la carta d’estil ${cardLabel(cardById(P.cardId))}` : `a la carta ${cardLabel(cardById(P.cardId))}`;
-    entry = { t: Date.now(), key: achKey, where, level: ach, gaps: (missing[0] ?? '').slice(0, 90), tempo: P.tempo, sup: P.supports, choice: null, target: null, suggested, suggestedLabel: opts.find((o) => o.id === suggested)?.label ?? CHOICE_NAME[suggested], nextLevel: null };
+    entry = { t: Date.now(), key: achKey, where, level: ach, gaps: missing[0] ? `${missing[0].text}${missing[0].sub ? ' (' + missing[0].sub + ')' : ''}`.slice(0, 90) : '', tempo: P.tempo, sup: P.supports, choice: null, target: null, suggested, suggestedLabel: opts.find((o) => o.id === suggested)?.label ?? CHOICE_NAME[suggested], nextLevel: null };
     p.choices.push(entry);
     if (p.choices.length > 300) p.choices.splice(0, p.choices.length - 300);
     store.save();
@@ -1830,27 +1853,51 @@ function finish(sum) {
   // Final del camí (informació, sense botó)
   const advBox = $('res-advice');
   const endNow = !wasPathDone && pathDone();
-  advBox.hidden = !endNow;
-  advBox.innerHTML = endNow ? `<p>${esc(PATH_END)}</p>` : '';
+  advBox.hidden = !endNow && !fadeMsg;
+  advBox.innerHTML = [fadeMsg ? `<p>${esc(fadeMsg)}</p>` : '', endNow ? `<p>${esc(PATH_END)}</p>` : ''].join('');
   if (news) $('res-line').textContent += ` · ${news}`;
 
-  const ul = $('res-choices');
-  ul.innerHTML = '';
-  for (const o of opts) {
+  const grid = $('res-choices');
+  const kind = (o) => (o.id === 'demo' || o.id === 'repeat' ? 'try' : ['isolate', 'base', 'prev'].includes(o.id) ? 'prev' : o.id);
+  grid.innerHTML = '';
+  const mkBtn = (o) => {
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'btn res-choice';
     b.dataset.choice = o.id;
-    b.textContent = o.label;
     b.addEventListener('click', () => choose(o));
-    const li = document.createElement('li');
-    li.appendChild(b);
-    ul.appendChild(li);
+    return b;
+  };
+  for (const o of opts.filter((x) => x.big)) {
+    const b = mkBtn(o);
+    b.className = 'btn res-tile';
+    b.dataset.kind = kind(o);
+    b.innerHTML = `<kbd class="tile-key">${['slower', 'try', 'helpOn', 'prev'].indexOf(kind(o)) + 1}</kbd><span class="ic" aria-hidden="true">${o.icon}</span><b>${esc(o.label)}</b>${o.sub ? `<small>${esc(o.sub)}</small>` : ''}`;
+    grid.appendChild(b);
   }
-  // A baix: compensar el retard (si cal) i tornar a mirar la carta
+  // Si no n'hi ha cap (p. ex. el primer pas no té anterior), el lloc queda buit però hi és
+  const ph = { slower: ['🐢', 'Més lent', 'Ja vas molt lent'], helpOn: ['💡', 'Ajuda', 'Ja la tens tota'], prev: ['⏮️', P.mode === 'route' ? 'Pas anterior' : 'Carta anterior', 'És el primer'] };
+  const order = ['slower', 'try', 'helpOn', 'prev'];
+  for (const k of order) {
+    if (opts.some((o) => o.big && kind(o) === k) || !ph[k]) continue;
+    const d = document.createElement('div');
+    d.className = 'btn res-tile off';
+    d.setAttribute('aria-hidden', 'true');
+    d.dataset.kind = k;
+    d.innerHTML = `<span class="ic">${ph[k][0]}</span><b>${ph[k][1]}</b><small>${ph[k][2]}</small>`;
+    const after = [...grid.children].find((el) => order.indexOf(el.dataset.kind ?? '') > order.indexOf(k));
+    grid.insertBefore(d, after ?? null);
+  }
+  // A baix: els botons petits, compensar el retard (si cal) i tornar a mirar la carta
   const box = $('res-actions');
   box.innerHTML = '';
-  const small = (label, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-ghost'; b.textContent = label; b.addEventListener('click', fn); box.appendChild(b); };
+  for (const o of opts.filter((x) => !x.big)) {
+    const b = mkBtn(o);
+    b.className = `btn res-small${o.id === 'next' && ach >= 1 ? ' btn-primary' : ''}`;
+    b.innerHTML = `<span aria-hidden="true">${o.icon}</span> ${esc(o.label)}`;
+    box.appendChild(b);
+  }
+  // A baix: compensar el retard (si cal) i tornar a mirar la carta
+  const small = (label, fn) => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-ghost res-small'; b.textContent = label; b.addEventListener('click', fn); box.appendChild(b); };
   if (deviceLag) small(`Compensa el retard (${Math.abs(deviceLag)} ms)`, () => {
     store.settings().latency = Math.max(-60, Math.min(300, Math.round((store.settings().latency + deviceLag) / 5) * 5));
     store.save();
@@ -1858,10 +1905,11 @@ function finish(sum) {
     toast(`Fet: ara el joc compensa ${store.settings().latency} ms. Es pot canviar a la configuració.`);
     $('result').hidden = true;
   });
-  small('Mira la carta', () => { $('result').hidden = true; $('btn-go').focus(); setKeys(playKeys()); });
   $('result').hidden = false;
-  setKeys([['↑↓←→', 'tria'], ['Enter', 'fes-ho'], ['Esc', 'mira la carta'], ...(P.mode === 'route' ? [['Esc Esc', 'tornar al nivell']] : [])]);
-  (voiceBox.hidden ? ul.querySelector('button') : voiceBox.querySelector('button'))?.focus();
+  setKeys([['1 2 3 4', 'botons grans'], ['↑↓←→', 'tria'], ['Enter', 'fes-ho'], ['Esc', 'mira la carta']]);
+  // el focus comença a «Pas següent» si ja surt, i si no a «Torna-ho a intentar» (Enter fa el més probable, no «Més lent»)
+  const firstFocus = ach >= 1 ? $('res-actions').querySelector('[data-choice="next"]') : grid.querySelector('[data-kind="try"]');
+  (voiceBox.hidden ? firstFocus ?? grid.querySelector('button') : voiceBox.querySelector('button'))?.focus();
 }
 
 // ---- Com tries el teu camí (metaavaluació a «Què sé fer») -------------------------------------------------------
@@ -1931,11 +1979,39 @@ function pathInsights(all) {
   if (best) out.push(`El que millor t’ha funcionat és ${CHOICE_VERB[best.id]}: t’ha anat millor ${best.g} de ${best.n} vegades.`);
   return out.slice(0, 4);
 }
-function pathChoicesHtml(p) {
+/** «Com vas» · Com practiques: per a cada estratègia que tries, com t’ha anat l’intent següent (avaluació formadora). */
+function estrategiesHtml(p) {
+  const L = (p?.choices ?? []).filter((c) => c.choice && c.choice !== 'other');
+  const intro = `<h2>Com practiques</h2><p class="muted small">Quan acabes de tocar, tries com continuar: baixar el tempo, escoltar-ho primer, practicar la peça que falla… Aquí veus quines d’aquestes estratègies t’ajuden a millorar. El que compta és com et va l’intent següent.</p>`;
+  if (L.length < MIN_CHOICES) return `${intro}<p class="est-buit">Has triat ${L.length} ${L.length === 1 ? 'vegada' : 'vegades'}. A partir de ${MIN_CHOICES} tries, aquí veuràs què et funciona.</p>`;
+  const good = (c) => c.nextLevel > c.level || c.nextLevel === 2;
+  const ins = pathInsights(L);
+  const rows = CHOICE_IDS.map((id) => {
+    const mine = L.filter((c) => c.choice === id);
+    if (!mine.length) return null;
+    const r = mine.filter((c) => c.nextLevel != null);
+    const g = r.filter(good).length;
+    const w = r.filter((c) => !good(c) && c.nextLevel < c.level).length;
+    const s = r.length - g - w;
+    return { id, n: mine.length, r: r.length, g, s, w };
+  }).filter(Boolean).sort((a, b) => b.n - a.n);
+  const pc = (x, r) => (r ? (x / r) * 100 : 0);
+  const row = (x) => `<div class="est-row"><span class="nm">${esc(CHOICE_NAME[x.id])}</span><span class="n">${x.n}×</span>
+    <span class="est-bar" title="Després: millor ${x.g} · igual ${x.s} · pitjor ${x.w}">${x.r ? `<i class="g" style="width:${pc(x.g, x.r)}%"></i><i class="s" style="width:${pc(x.s, x.r)}%"></i><i class="w" style="width:${pc(x.w, x.r)}%"></i>` : ''}</span>
+    <b>${x.r ? `${x.g} de ${x.r}` : '—'}</b></div>`;
+  return `${intro}
+    ${ins.length ? `<ul class="est-ins">${ins.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : '<p class="est-buit">Encara no hi ha prou intents després de les teves tries per saber què et funciona. Continua i aquí ho veuràs.</p>'}
+    <h3>Cada estratègia, i com t’ha anat després</h3>
+    <div class="est-taula">${rows.map(row).join('')}</div>
+    <p class="est-llegenda"><span><i class="g"></i>t’ha anat millor</span><span><i class="s"></i>igual</span><span><i class="w"></i>pitjor</span><span>«3 de 5»: millor 3 de les 5 vegades que hem pogut veure l’intent següent</span></p>
+    ${pathChoicesHtml(p, true)}`;
+}
+function pathChoicesHtml(p, nomesRegistre = false) {
   const L = (p?.choices ?? []).filter((c) => c.choice);
   if (L.length < MIN_CHOICES) return '<p class="muted small">Cada cop que acabes de tocar, tries com vols continuar. Quan hagis triat unes quantes vegades, aquí veuràs quines tries et funcionen.</p>';
-  const ins = pathInsights(L);
+  const ins = nomesRegistre ? [] : pathInsights(L);
   const lines = L.slice(-8).reverse().map((c) => `<li>${esc(capFirst(c.where))} estaves <b>«${ACH_NAME[c.level]}»</b>: vas triar <em>${esc(c.choiceLabel ?? CHOICE_NAME[c.choice])}</em>${c.nextLevel != null ? ` → després <b>«${ACH_NAME[c.nextLevel]}»</b>` : ''}.${c.suggested && c.suggested !== c.choice ? ` Una altra opció era <em>${esc(c.suggestedLabel ?? CHOICE_NAME[c.suggested])}</em>.` : ''}</li>`);
+  if (nomesRegistre) return `<details class="path-log"><summary>Les teves últimes decisions</summary><ul>${lines.join('')}</ul></details>`;
   return `<ul class="path-ins">${(ins.length ? ins : ['Encara no hi ha prou intents després de les teves tries per veure què et funciona. Continua triant i aquí ho veuràs.']).map((t) => `<li>${esc(t)}</li>`).join('')}</ul>
     <details class="path-log"><summary>Les teves últimes decisions</summary><ul>${lines.join('')}</ul></details>`;
 }
@@ -1963,33 +2039,37 @@ function features(c) {
 }
 const pieceRow = (cls, r) => `<div class="res-piece"><span class="dot" style="background:${LANE_COLOR[PIECES[cls]?.lane ?? cls] ?? '#999'}"></span><span class="nm">${esc(cls === 'oh' ? 'Charles obert' : LANE_LABEL[PIECES[cls]?.lane ?? cls] ?? cls)}</span><span class="bar"><i style="width:${Math.round(r * 100)}%;background:${r >= 0.75 ? 'var(--ok)' : r >= 0.4 ? 'var(--mig)' : 'var(--ko)'}"></i></span><b>${Math.round(r * 100)} %</b></div>`;
 
-SCREENS.profile = (root, params) => {
-  const name = store.currentName();
+// «El meu perfil» ara és dins de «Què sé fer» (pestanyes «Com vas» i «Historial»)
+SCREENS.profile = (root, params) => nav('skills', { tab: params.tab === 'hist' || params.tab === 'coll' ? 'hist' : 'com' }, { push: false });
+
+const QSF_TABS = [['banda', 'A la banda'], ['com', 'Com vas'], ['hist', 'Historial']];
+function qsfHead(tab) {
+  return head('Què sé fer', `${stepsDone()} de ${ALL_STEPS.length} passos del full de ruta · ${ALL_PATTERNS().filter(unlocked).length} patrons desbloquejats`,
+    `<div class="tabs" role="tablist">${QSF_TABS.map(([id, t], i) => `<button type="button" class="tab" role="tab" aria-selected="${id === tab}" data-act="qtab" data-tab="${id}" data-key="tab:${id}"><kbd>${i + 1}</kbd> ${t}</button>`).join('')}</div><button type="button" class="btn btn-ghost" data-act="print" tabindex="-1">Imprimeix <kbd>I</kbd></button>`);
+}
+const qsfGo = (tab) => nav('skills', { tab, focusKey: `tab:${tab}` }, { push: false });
+const qsfTabActs = () => ({ qtab: (el) => qsfGo(el.dataset.tab) });
+const qsfTabKeys = () => ({ 1: () => qsfGo('banda'), 2: () => qsfGo('com'), 3: () => qsfGo('hist') });
+
+function qsfBody(root, tab) {
   const p = player();
-  const tab = params.tab ?? 'resum';
   const H = (p?.history ?? []).filter((h) => h.total > 0);
-  const tabs = [['resum', 'Resum'], ['coll', 'Col·lecció'], ['hist', 'Historial']];
-  root.innerHTML = `${head(`El perfil de ${name ?? ''}`, `${stepsDone()} de ${ALL_STEPS.length} passos del full de ruta · ${ALL_PATTERNS().filter(unlocked).length} patrons desbloquejats`, `<div class="tabs" role="tablist">${tabs.map(([id, t], i) => `<button type="button" class="tab" role="tab" aria-selected="${id === tab}" data-act="tab" data-tab="${id}" data-key="tab:${id}"><kbd>${i + 1}</kbd> ${t}</button>`).join('')}</div>`)}
-    <div class="scr-body" id="prof-body" style="grid-template-rows:minmax(0,1fr)"></div>`;
-  bind(root, { tab: (el) => nav('profile', { tab: el.dataset.tab, focusKey: `tab:${el.dataset.tab}` }, { push: false }) });
-  S.screenKeys = { 1: () => nav('profile', { tab: 'resum' }, { push: false }), 2: () => nav('profile', { tab: 'coll' }, { push: false }), 3: () => nav('profile', { tab: 'hist' }, { push: false }) };
-  setKeys([['1 2 3', 'resum / col·lecció / historial'], ['↑↓←→', 'moure'], ['Enter', 'tria'], ['Esc', 'enrere']]);
+  root.insertAdjacentHTML('beforeend', '<div class="scr-body" id="prof-body" style="grid-template-rows:minmax(0,1fr)"></div>');
+  bind(root, { ...qsfTabActs(), print: () => window.print() });
+  S.screenKeys = { i: () => window.print(), ...qsfTabKeys() };
+  setKeys([['1 2 3', 'pestanya'], ['↑↓←→', 'moure'], ['Enter', 'tria'], ['I', 'imprimeix'], ['Esc', 'enrere']]);
   const body = $('prof-body');
   const MODE = { route: 'Full de ruta', mission: 'Carta', free: 'Amb la banda', song: 'Cançó', tempo: 'Tempo', style: 'Estil' };
 
-  if (tab === 'coll') {
-    const groups = [...LEVELS.map((L) => [L.name, L.missions, openMission]), ['Estils', STYLE_IDS(), openStyleCard]];
-    body.innerHTML = `<div class="panel col scroll">${groups.map(([nm, ids], gi) => `<h3>${esc(nm)} (${ids.filter(unlocked).length}/${ids.length})</h3>${cardTiles(ids, `c${gi}`, { stars: playedStars })}`).join('')}</div>`;
-    groups.forEach(([, , fn], gi) => body.querySelectorAll(`[data-act="c${gi}"]`).forEach((t) => t.addEventListener('click', () => fn(t.dataset.id))));
-    body.querySelector('.tile')?.setAttribute('data-autofocus', '');
-    return;
-  }
   if (tab === 'hist') {
-    body.innerHTML = `<div class="panel col scroll">${H.length ? `<table class="hist"><thead><tr><th>Quan</th><th>Què</th><th>Pas / carta</th><th>Cançó</th><th>Tempo</th><th>Precisió</th></tr></thead><tbody>${H.slice(-80).reverse().map((h) => `<tr><td>${new Date(h.t).toLocaleString('ca', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td><td>${MODE[h.mode] ?? h.mode}</td><td>${h.step ? esc(`${stepCode(stepById(h.step))} · ${stepById(h.step)?.titol ?? ''}`) : esc(cardLabel(cardById(h.card)) || h.card)}</td><td>${esc(h.song ?? '')}</td><td>${h.tempo}</td><td>${Math.round(h.score * 100)} %${h.quietBest != null ? ` · ${h.quietBest} c. en silenci` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Encara no hi ha cap partida.</p>'}</div>`;
+    const groups = [...LEVELS.map((L) => [L.name, L.missions, openMission]), ['Estils', STYLE_IDS(), openStyleCard]];
+    body.innerHTML = `<div class="hist-grid"><div class="panel col scroll"><h2>Les últimes vegades que has tocat</h2>${H.length ? `<table class="hist"><thead><tr><th>Quan</th><th>Què</th><th>Pas / carta</th><th>Cançó</th><th>Tempo</th><th>Precisió</th></tr></thead><tbody>${H.slice(-80).reverse().map((h) => `<tr><td>${new Date(h.t).toLocaleString('ca', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</td><td>${MODE[h.mode] ?? h.mode}</td><td>${h.step && stepById(h.step) ? esc(`${stepCode(stepById(h.step))} · ${stepById(h.step)?.titol ?? ''}`) : esc(cardLabel(cardById(h.card)) || h.card)}</td><td>${esc(h.song ?? '')}</td><td>${h.tempo}</td><td>${Math.round(h.score * 100)} %${h.quietBest != null ? ` · ${h.quietBest} c. en silenci` : ''}</td></tr>`).join('')}</tbody></table>` : '<p class="muted">Encara no hi ha cap partida.</p>'}</div>
+      <div class="panel col scroll"><h2>La teva col·lecció de patrons</h2>${groups.map(([nm, ids], gi) => `<h3>${esc(nm)} (${ids.filter(unlocked).length}/${ids.length})</h3>${cardTiles(ids, `c${gi}`, { stars: playedStars })}`).join('')}</div></div>`;
+    groups.forEach(([, , fn], gi) => body.querySelectorAll(`[data-act="c${gi}"]`).forEach((t) => t.addEventListener('click', () => fn(t.dataset.id))));
     return;
   }
   if (!H.length) {
-    body.innerHTML = `<div class="panel col"><p class="lead">Encara no hi ha cap partida guardada. Cada cop que acabis un pas del full de ruta, una carta d'estil o l'entrenador de tempo, aquí veuràs com vas i què et convé practicar.</p><button type="button" class="btn btn-red" id="prof-start" data-autofocus style="align-self:flex-start">▶ Continua el full de ruta</button></div>`;
+    body.innerHTML = `<div class="panel col"><p class="lead">Encara no hi ha cap partida guardada. Cada cop que acabis un pas del full de ruta, una carta d'estil o l'entrenador de tempo, aquí veuràs com vas, què et convé practicar i com et van les estratègies que tries per estudiar.</p><button type="button" class="btn btn-red" id="prof-start" data-autofocus style="align-self:flex-start">▶ Continua el full de ruta</button></div>`;
     $('prof-start').onclick = () => openStep(recommended());
     return;
   }
@@ -2031,7 +2111,8 @@ SCREENS.profile = (root, params) => {
   if (!p.tempoBest && !H.some((h) => h.mode === 'tempo')) recs.push({ text: 'Encara no has provat l’<b>Entrenador de tempo</b>: és la millor manera de saber si el pols el portes tu.', label: 'Prova-ho', fn: () => nav('cards', { mode: 'tempo' }) });
 
   const minutes = Math.round(H.reduce((a, h) => a + (h.bars || 8) * (240 / (h.tempo || 90)), 0) / 60);
-  body.innerHTML = `<div class="prof-grid">
+  body.innerHTML = `<div class="prof-grid com-grid">
+    <div class="panel col scroll estrat">${estrategiesHtml(p)}</div>
     <div class="kpis">
       <div class="kpi"><b>${stepsDone()}/${ALL_STEPS.length}</b><span>passos del full de ruta</span></div>
       <div class="kpi"><b>${minutes}</b><span>minuts tocant · ${H.length} partides</span></div>
@@ -2111,6 +2192,10 @@ window.addEventListener('keydown', (e) => {
     if (resultOpen) { $('result').hidden = true; setKeys(playKeys()); $('btn-go').focus(); }
     else if (running) $('btn-go').click();
     else back();
+  } else if (resultOpen && /^[1-4]$/.test(k)) {
+    // 1 2 3 4: els quatre botons grans, sempre en el mateix ordre
+    $('res-choices').querySelector(`[data-kind="${['slower', 'try', 'helpOn', 'prev'][Number(k) - 1]}"]`)?.click();
+    e.preventDefault();
   } else if (resultOpen && k.startsWith('Arrow')) {
     moveFocus(k, $('result'));
   } else if ((k === 'ArrowUp' || k === '+') && idle && !resultOpen) setTempo(P.tempo + 5);
@@ -2215,6 +2300,17 @@ $('my-sound').checked = mySoundOn();
 kit.showKeys(true);
 setExtraLatency(store.settings().latency);
 input.connect();
+// «? Ajuda» (el mateix a totes les eines) i la franja del permís de MIDI
+const openHelp = installHelp({
+  app: 'bateria',
+  diagnose: async () => [
+    ...(await midiDiagnose('la bateria', () => input.state?.devices ?? S.devices ?? [])),
+    audioContext().state === 'running' ? [true, 'El so està engegat.'] : [null, 'El so s\'engega quan cliques la pàgina.'],
+    [mySoundOn(), mySoundOn() ? 'Sents els teus cops pel joc.' : 'Els teus cops no sonen pel joc (la bateria ja sona). Ho pots canviar a dalt: «Sentir els meus cops».'],
+  ],
+  more: [['📖 Com es llegeix la carta', () => toggleHelp(true)]],
+});
+watchMidiPermission({ what: 'la bateria', openHelp });
 // El primer clic desbloqueja l'àudio (els navegadors ho demanen).
 window.addEventListener('pointerdown', () => { audioContext(); resumeAudio(); }, { once: true });
 window.addEventListener('keydown', () => { audioContext(); resumeAudio(); }, { once: true });
@@ -2222,5 +2318,12 @@ nav(store.currentName() ? (currentSong() ? 'home' : 'song') : 'who', currentSong
 Object.assign(S, {
   tap: (piece, perf, vel) => input.tap(piece, perf, vel),
   heardTime, outputLevel, openMission, openFree, openTempo, openStyleCard, openStep, nav, back, setSong, go: nav,
+});
+// Clicar fora del resultat (o Esc) el tanca per veure la carta pintada
+$('result').addEventListener('click', (e) => {
+  if (e.target !== e.currentTarget) return;
+  $('result').hidden = true;
+  $('btn-go').focus();
+  setKeys(playKeys());
 });
 window.__rockinReady = true;
